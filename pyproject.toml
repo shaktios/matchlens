@@ -1,0 +1,22 @@
+[project]
+name = "matchlens"
+version = "0.1.0"
+description = "Football match analysis with StatsBomb Open Data"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "matplotlib>=3.10,<4",
+    "mplsoccer>=1.5,<2",
+    "numpy>=2.2,<3",
+    "pandas>=2.2,<3",
+    "plotly>=6.3,<7",
+    "statsbombpy>=1.16,<2",
+    "streamlit>=1.68,<2",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

@@ -1,0 +1,48 @@
+{
+  "name": "Norway Cupen 2025",
+  "matches": [
+    {
+      "round": "Round 1",
+      "date": "2025-03-26",
+      "time": "18:00",
+      "team1": "Innstrandens IL",
+      "team2": "FK Bodø/Glimt",
+      "score": [
+        0,
+        8
+      ]
+    },
+    {
+      "round": "Round 1",
+      "date": "2025-04-12",
+      "time": "13:00",
+      "team1": "Nordstrand IF",
+      "team2": "Ullensaker/Kisa IL",
+      "score": {
+        "ht": [
+          0,
+          1
+        ],
+        "ft": [
+          2,
+          2
+        ],
+        "et": [
+          3,
+          3
+        ],
+        "p": [
+          2,
+          4
+        ]
+      }
+    },
+    {
+      "round": "Round 3",
+      "date": "2025-05-07",
+      "time": "18:00",
+      "team1": "Grorud IL",
+      "team2": "Lillestrøm SK"
+    }
+  ]
+}
