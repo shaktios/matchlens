@@ -10,13 +10,11 @@ import pandas as pd
 import plotly.graph_objects as go
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
-from matplotlib.lines import Line2D
 from matplotlib.image import imread
 from mplsoccer import Pitch
 
 from .analysis import RADAR_SCALES, football_clock, scoring_events, shots
-
-from .i18n import language, number, tr
+from .formatting import number
 
 
 @dataclass(frozen=True)
@@ -39,17 +37,18 @@ LOGO = Path(__file__).resolve().parents[1] / "assets" / "statsbomb.png"
 
 def pitch_chart():
     style = palette.get()
-    fig = Figure(figsize=(8, 5.5), facecolor=style.background, dpi=145)
+    fig = Figure(figsize=(7, 5), facecolor=style.background, dpi=145)
     ax = fig.add_axes((0.04, 0.105, 0.92, 0.86))
     pitch = Pitch(pitch_type="statsbomb", pitch_color=style.pitch, line_color=style.lines,
                   linewidth=0.9, line_zorder=2, pad_left=2, pad_right=2, pad_top=2, pad_bottom=2)
     pitch.draw(ax=ax)
     if source.get() == "StatsBomb":
-        logo_ax = fig.add_axes((0.055, 0.021, 0.16, 0.042), zorder=10)
+        logo_ax = fig.add_axes((0.055, 0.021, 0.20, 0.055), zorder=10)
         logo_ax.imshow(imread(LOGO))
         logo_ax.axis("off")
-    credit = tr("Data: {source}", source=tr(source.get()))
-    fig.text(0.945, 0.035, f"{credit}  ·  {tr('Attack →')}", ha="right", fontsize=8, color=style.muted)
+    else:
+        fig.text(0.055, 0.03, source.get(), fontsize=11, color=style.muted)
+    fig.text(0.945, 0.03, "Attack →", ha="right", fontsize=11, color=style.muted)
     return fig, ax, pitch
 
 
@@ -62,14 +61,15 @@ def network_chart(nodes, edges, players, color, focus=None):
                 lw=min(7.5, 0.65 + edge.passes * 0.23), solid_capstyle="round")
     for player_id, node in nodes.iterrows():
         player = players.get(player_id)
-        has_number = player is not None and player.number is not None
-        label = str(player.number) if has_number else str(player_id)
-        if player is not None and not has_number:
-            label = str(player_id) if not player.name else "".join(word[0] for word in player.name.split())[:4]
-        pitch.scatter(node.x, node.y, s=250, ax=ax, color=color if player_id == focus else style.background,
+        label = str(player_id)
+        if player:
+            words = player.name.split()
+            initials = words[0][0] + (words[-1][0] if len(words) > 1 else "")
+            label = str(player.number) if player.number is not None else initials
+        pitch.scatter(node.x, node.y, s=330, ax=ax, color=color if player_id == focus else style.background,
                       edgecolor=color, linewidth=1.6, zorder=5)
         ax.text(node.x, node.y, label, ha="center", va="center", zorder=6,
-                fontsize=8, weight="bold", color=style.background if player_id == focus else style.text)
+                fontsize=11, weight="bold", color=style.background if player_id == focus else style.text)
     return fig
 
 
@@ -89,44 +89,42 @@ def heatmap_chart(grid, color, maximum):
     bar = fig.colorbar(image, cax=color_ax, orientation="horizontal", ticks=[0, max(1, maximum)])
     bar.set_ticklabels([number(0), number(max(1, maximum))])
     bar.outline.set_visible(False)
-    bar.ax.tick_params(labelsize=7, length=0, colors=style.muted)
+    bar.ax.tick_params(labelsize=10, length=0, colors=style.muted)
     return fig
 
 
 def pass_map(pass_events, completed_mask, color):
     style = palette.get()
     fig, ax, pitch = pitch_chart()
-    for mask, line_color, alpha in ((~completed_mask, style.muted, 0.22), (completed_mask, color, 0.37)):
-        visible = pass_events.loc[mask].dropna(subset=["x", "y", "end_x", "end_y"])
+    for mask, line_color, alpha in ((~completed_mask, style.muted, 0.55), (completed_mask, color, 0.65)):
+        visible = pass_events.loc[mask]
         if visible.empty:
             continue
         pitch.lines(visible["x"], visible["y"], visible["end_x"], visible["end_y"],
-                    ax=ax, color=line_color, alpha=alpha, lw=1.3, comet=True, zorder=3)
+                    ax=ax, color=line_color, alpha=alpha, lw=1.3, zorder=3)
         pitch.scatter(visible["end_x"], visible["end_y"], ax=ax, s=5, color=line_color, alpha=alpha, zorder=4)
     return fig
 
 
 def shot_map(shot_events, color):
     fig, ax, pitch = pitch_chart()
-    visible = shot_events.dropna(subset=["x", "y"])
-    for outcome, is_goal in ((visible["shot_outcome"].ne("Goal"), False), (visible["shot_outcome"].eq("Goal"), True)):
-        group = visible.loc[outcome]
-        for known in (True, False):
-            subset = group.loc[group["xg"].notna().eq(known)]
-            if subset.empty:
-                continue
-            size = 30 + 430 * subset["xg"].clip(0, 1) if known else 45
-            pitch.scatter(subset["x"], subset["y"], s=size, ax=ax, marker="o" if known else "x",
-                          facecolor=color if is_goal and known else "none", edgecolor=color,
-                          color=None if known else color, linewidth=1.5, alpha=0.9, zorder=4 + is_goal)
-    ax.legend(handles=[
-        Line2D([], [], marker="o", color=color, ls="", label=tr("Goal"), markersize=6),
-        Line2D([], [], marker="o", color=color, ls="", label=tr("Other shot"), markerfacecolor="none", markersize=6),
-    ], loc="upper left", frameon=False, fontsize=8, labelcolor=palette.get().text)
+    goals = shot_events["shot_outcome"].eq("Goal")
+    for is_goal in (False, True):
+        group = shot_events.loc[goals.eq(is_goal)]
+        if group.empty:
+            continue
+        sizes = 36 + 540 * group["xg"].fillna(0)
+        pitch.scatter(
+            group["x"], group["y"], s=sizes, ax=ax, marker="o",
+            facecolor=color if is_goal else "none", edgecolor=color, linewidth=1.5, zorder=4 + is_goal,
+        )
+    missing = shot_events.loc[shot_events["xg"].isna()]
+    if not missing.empty:
+        pitch.scatter(missing["x"], missing["y"], ax=ax, s=130, marker="x", color=color, zorder=6)
     return fig
 
 
-def plotly_style(fig, *, height=340, bottom=72):
+def plotly_style(fig, *, height=340):
     style = palette.get()
     # Embed the source mark so Plotly's image download retains attribution.
     if source.get() == "StatsBomb":
@@ -137,15 +135,15 @@ def plotly_style(fig, *, height=340, bottom=72):
         )
     else:
         fig.add_annotation(
-            text=tr("Data: {source}", source=tr(source.get())), xref="paper", yref="paper",
-            x=1, y=-0.25, xanchor="right", showarrow=False, font=dict(size=10, color=style.muted),
+            text=f"Data: {source.get()}", xref="paper", yref="paper",
+            x=1, y=-0.25, xanchor="right", showarrow=False, font={"size": 10, "color": style.muted},
         )
     fig.update_layout(
-        height=height, separators=", " if language.get() == "nb" else ".,", margin=dict(l=42, r=24, t=30, b=bottom),
-        font=dict(family="Arial, sans-serif", color=style.text, size=13),
+        height=height, separators=".,", margin={"l": 42, "r": 24, "t": 30, "b": 72},
+        font={"family": "Arial, sans-serif", "color": style.text, "size": 13},
         paper_bgcolor=style.background, plot_bgcolor=style.background,
-        legend=dict(orientation="h", y=1.04, x=0, yanchor="bottom", tracegroupgap=4),
-        hoverlabel=dict(bgcolor=style.background, font_color=style.text),
+        legend={"orientation": "h", "y": 1.04, "x": 0, "yanchor": "bottom", "tracegroupgap": 4},
+        hoverlabel={"bgcolor": style.background, "font_color": style.text},
     )
     fig.update_xaxes(gridcolor=style.grid, zerolinecolor=style.grid)
     fig.update_yaxes(gridcolor=style.grid, zerolinecolor=style.grid)
@@ -162,17 +160,16 @@ def xg_timeline(events, periods, teams, selected_period=None):
     fig = go.Figure()
     for team, color in zip(teams, style.teams):
         team_shots = all_shots.loc[all_shots["team"].eq(team)].sort_values(["elapsed", "event_index"])
-        if events.attrs.get("imported") and not team_shots.empty and not team_shots["xg"].notna().any():
+        if not team_shots.empty and team_shots["xg"].isna().all():
             continue
-        team_shots["running"] = team_shots["xg"].fillna(0).cumsum()
-        running = [0, *team_shots["running"].tolist()]
-        labels = [tr("Start"), *[football_clock(row.period, row.period_second) for row in team_shots.itertuples()], tr("End")]
-        shot_xg = ["—", *[number(x, 2) if pd.notna(x) else tr("Unavailable") for x in team_shots["xg"]], "—"]
+        running = [0, *team_shots["xg"].fillna(0).cumsum()]
+        labels = ["Start", *[football_clock(row.period, row.period_second) for row in team_shots.itertuples()], "End"]
+        shot_xg = ["—", *[number(x, 2) if pd.notna(x) else "Unavailable" for x in team_shots["xg"]], "—"]
         fig.add_scatter(
             x=np.array([start, *team_shots["elapsed"], end]) / 60, y=[*running, running[-1]],
             customdata=list(zip(labels, shot_xg)), name=team, mode="lines",
-            line=dict(color=color, width=2.6, shape="hv"),
-            hovertemplate="%{customdata[0]}<br>" + tr("Cumulative xG") + " %{y:.2f}<br>" + tr("Shot xG") + " %{customdata[1]}",
+            line={"color": color, "width": 2.6, "shape": "hv", "dash": "solid" if team == teams[0] else "dash"},
+            hovertemplate="%{customdata[0]}<br>Cumulative xG %{y:.2f}<br>xG for this shot %{customdata[1]}",
         )
         team_goals = goals.loc[goals["team"].eq(team)]
         if not team_goals.empty:
@@ -180,20 +177,20 @@ def xg_timeline(events, periods, teams, selected_period=None):
             goal_clock = pd.MultiIndex.from_frame(team_goals[["elapsed", "event_index"]])
             shot_positions = shot_clock.get_indexer(goal_clock, method="pad") + 1
             fig.add_scatter(
-                x=team_goals["elapsed"] / 60, y=np.asarray(running)[shot_positions], mode="markers", name=f"{team} goal" if language.get() == "en" else f"{team} · {tr('Goal')}",
-                showlegend=False, marker=dict(size=10, color=color, line=dict(color=style.background, width=1.5)),
+                x=team_goals["elapsed"] / 60, y=np.asarray(running)[shot_positions], mode="markers", name=f"{team} goal",
+                showlegend=False, marker={"size": 10, "color": color, "line": {"color": style.background, "width": 1.5}},
                 customdata=[
-                    (football_clock(row.period, row.period_second), row.player or tr("Goal"))
-                    if row.type == "Shot" else (football_clock(row.period, row.period_second), tr("Own goal"))
+                    (football_clock(row.period, row.period_second), row.player or "Goal")
+                    if row.type == "Shot" else (football_clock(row.period, row.period_second), "Own goal")
                     for row in team_goals.itertuples()
                 ],
-                hovertemplate=tr("Goal") + " · %{customdata[0]}<br>%{customdata[1]}<br>" + tr("Cumulative xG") + " %{y:.2f}",
+                hovertemplate="Goal · %{customdata[0]}<br>%{customdata[1]}<br>Cumulative xG %{y:.2f}",
             )
     for info in current[1:]:
         fig.add_vline(x=info.start / 60, line_width=1, line_dash="dot", line_color="#738782")
     plotly_style(fig)
-    fig.update_xaxes(title=tr("Elapsed playing minutes"), range=[start / 60, max(end, start + 60) / 60])
-    fig.update_yaxes(title=tr("Cumulative xG"), rangemode="tozero", tickformat=".1f")
+    fig.update_xaxes(title="Minutes played", range=[start / 60, max(end, start + 60) / 60])
+    fig.update_yaxes(title="Cumulative xG", rangemode="tozero", tickformat=".1f")
     return fig
 
 
@@ -204,22 +201,24 @@ def radar_chart(series):
     for (label, values), color in zip(series, style.teams):
         raw = np.array([values.get(metric, np.nan) for metric in axes], dtype=float)
         limits = np.array(list(RADAR_SCALES.values()))
+        scaled = np.clip(raw / limits * 100, 0, 100)
         fig.add_scatterpolar(
-            theta=[tr(axis) for axis in (*axes, axes[0])], r=np.r_[np.clip(raw / limits * 100, 0, 100), np.clip(raw[0] / limits[0] * 100, 0, 100)],
+            theta=[axis.replace(" ", "<br>", 1) for axis in (*axes, axes[0])],
+            r=np.r_[scaled, scaled[0]],
             customdata=np.r_[raw, raw[0]], mode="lines+markers", name=label,
-            line=dict(color=color, width=2), marker=dict(size=5), connectgaps=False,
+            line={"color": color, "width": 2}, marker={"size": 5}, connectgaps=False,
             hovertemplate="%{theta}<br>%{customdata:.2f}",
         )
-    plotly_style(fig, height=410, bottom=76)
+    plotly_style(fig, height=390)
     fig.update_layout(
-        margin=dict(l=100, r=100, t=45, b=72),
-        legend=dict(orientation="h", y=1.14),
-        polar=dict(
-            bgcolor=style.background,
-            radialaxis=dict(range=[0, 100], tickvals=[25, 50, 75, 100],
-                            ticksuffix="%", tickfont=dict(size=8), gridcolor=style.grid, linecolor=style.grid),
-            angularaxis=dict(gridcolor=style.grid, linecolor=style.grid, tickfont=dict(size=10)),
-        ),
+        margin={"l": 76, "r": 76, "t": 80, "b": 72},
+        legend={"orientation": "h", "y": 1.14},
+        polar={
+            "bgcolor": style.background,
+            "radialaxis": {"range": [0, 100], "tickvals": [25, 50, 75, 100],
+                            "ticksuffix": "%", "tickfont": {"size": 10}, "gridcolor": style.grid, "linecolor": style.grid},
+            "angularaxis": {"gridcolor": style.grid, "linecolor": style.grid, "tickfont": {"size": 11}},
+        },
     )
     return fig
 
@@ -227,8 +226,8 @@ def radar_chart(series):
 def distribution_chart(values, colors):
     fig = go.Figure()
     for team, counts in values.items():
-        fig.add_bar(x=[tr(category) for category in counts.index], y=counts.values, marker_color=colors[team], name=team,
-                    hovertemplate="%{x}<br>" + tr("Events") + " %{y}")
+        fig.add_bar(x=counts.index, y=counts.values, marker_color=colors[team], name=team,
+                    hovertemplate="%{x}<br>Events %{y}")
     plotly_style(fig, height=285)
     fig.update_layout(barmode="group", bargap=0.45)
     fig.update_yaxes(rangemode="tozero", dtick=1 if max(max(v) for v in values.values()) < 8 else None)

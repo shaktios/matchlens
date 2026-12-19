@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: matchlens
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: uv sync --locked --no-dev --compile-bytecode
+    startCommand: .venv/bin/streamlit run main.py --server.address 0.0.0.0 --server.port "$PORT"
+    healthCheckPath: /_stcore/health
+    domains:
+      - matchlens.shaktios.no
+    envVars:
+      - key: UV_VERSION
+        value: "0.11.13"
+      - key: MPLBACKEND
+        value: Agg
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: STREAMLIT_SERVER_FILE_WATCHER_TYPE
+        value: none
+      - key: STREAMLIT_SERVER_MAX_UPLOAD_SIZE
+        value: "8"

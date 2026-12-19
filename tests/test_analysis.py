@@ -86,6 +86,23 @@ def test_per_90_and_absent_metrics(match):
     assert pd.isna(a.total_xg(a.shots(messi).assign(xg=float("nan"))))
 
 
+def test_incomplete_xg_is_not_a_match_total(match):
+    events, _ = match
+    shots = a.shots(events).copy()
+    shots.loc[shots.index[0], "xg"] = float("nan")
+    assert pd.isna(a.total_xg(shots))
+    assert a.total_xg(shots.iloc[:0]) == 0
+
+
+def test_entry_zones_match_team_totals_in_each_period(match):
+    events, periods = match
+    for period in periods:
+        for team in TEAMS:
+            selected = a.filter_events(events, period, team)
+            zones = a.entry_zones(a.passes(selected))
+            assert zones.sum() == a.team_stats(selected)["Final-third pass entries"]
+
+
 def test_goal_markers_and_xg_follow_event_order(match):
     events, periods = match
     goals = a.scoring_events(events, TEAMS)

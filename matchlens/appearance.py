@@ -12,12 +12,10 @@ _theme_probe = st.components.v2.component(
     export default ({ parentElement, data, setStateValue }) => {
         const probe = parentElement.querySelector("span");
         if (!probe) return;
-        let last = data.scheme;
+        let last = data;
         function update() {
-            const background = getComputedStyle(probe)
-                .getPropertyValue("--st-background-color").trim().toLowerCase();
-            const current = data.colors[background.replaceAll(" ", "")];
-            if (current && current !== last) {
+            const current = getComputedStyle(probe).colorScheme;
+            if ((current === "light" || current === "dark") && current !== last) {
                 last = current;
                 setStateValue("scheme", current);
             }
@@ -36,15 +34,7 @@ def active_scheme() -> str:
     result = _theme_probe(
         key="matchlens_theme",
         default={"scheme": None},
-        data={
-            "scheme": st.session_state.get("matchlens_chart_scheme", reported),
-            "colors": {
-                "#fcfcfa": "light", "rgb(252,252,250)": "light",
-                "#f0f3ef": "light", "rgb(240,243,239)": "light",
-                "#171b1c": "dark", "rgb(23,27,28)": "dark",
-                "#23292a": "dark", "rgb(35,41,42)": "dark",
-            },
-        },
+        data=st.session_state.get("matchlens_chart_scheme", reported),
         on_scheme_change=lambda: None,
     )
     scheme = result.scheme or reported

@@ -7,9 +7,8 @@ from urllib.request import urlopen
 import pandas as pd
 import streamlit as st
 
-from . import data
+from . import analysis, data
 
-NFF_DIRECTORY = "https://www.fotball.no/turneringer/"
 OPENFOOTBALL_INDEX = "https://openfootball.github.io/europe/index.html"
 OPENFOOTBALL_BASE = "https://openfootball.github.io/europe"
 NORWEGIAN_COMPETITIONS = {
@@ -25,17 +24,6 @@ NORWEGIAN_COMPETITIONS = {
 }
 
 
-class MatchProvider(Protocol):
-    """Competition catalog, fixtures/results and optional basic match data."""
-
-    source_url: str
-
-    def competitions(self) -> pd.DataFrame: ...
-    def matches(self, competition_id, season_id) -> pd.DataFrame: ...
-    def standings(self, competition_id, season_id) -> pd.DataFrame | None: ...
-    def lineups(self, match_id) -> dict: ...
-
-
 @runtime_checkable
 class EventProvider(Protocol):
     """Recorded events. A results provider can omit this capability entirely."""
@@ -49,10 +37,6 @@ class StatsBombProvider:
     matches = staticmethod(data.matches)
     lineups = staticmethod(data.lineups)
     events = staticmethod(data.match_events)
-
-    def standings(self, competition_id, season_id):
-        # Open Data seasons may contain only a selected set of matches.
-        return None
 
 
 def openfootball_matches(payload) -> pd.DataFrame:
@@ -118,25 +102,19 @@ class OpenFootballProvider:
         catalog["season_id"] = catalog["season_id"].astype("Int64")
         return catalog
 
-    def standings(self, competition_id, season_id):
-        return None
-
-    def lineups(self, match_id):
-        return {}
-
 
 def event_capabilities(events: pd.DataFrame) -> set[str]:
     """Discover analysis prerequisites from the complete match, before UI filtering."""
-    pass_events = events.loc[events["type"].eq("Pass")]
-    shots = events.loc[events["type"].eq("Shot")]
+    pass_events = analysis.passes(events)
+    shots = analysis.shots(events)
     pass_locations = pass_events.dropna(subset=["x", "y", "end_x", "end_y"])
-    completed = pass_locations["pass_outcome"].isna() | pass_locations["pass_outcome"].isin(["Complete", "Success"])
+    completed = analysis.completed(pass_locations)
     imported = events.attrs.get("imported", False)
     checks = {
         "passes": not pass_events.empty,
-        "pass_outcomes": not pass_events.empty and not pass_events["pass_outcome"].eq("Unknown").any(),
+        "pass_outcomes": not pass_events.empty and not pass_events["pass_outcome"].eq("Unrecorded").any(),
         "pass_locations": not pass_locations.empty,
-        "progressive": not pass_locations.empty and (not imported or pass_events["pass_type"].notna().all()),
+        "progressive": not pass_locations.empty and (not events.attrs.get("flat") or pass_events["pass_type"].notna().all()),
         "network": not pass_locations.loc[completed].dropna(subset=["player_id", "recipient_id"]).empty,
         "shots": not shots.empty,
         "shot_outcomes": not shots.empty and shots["shot_outcome"].notna().all(),

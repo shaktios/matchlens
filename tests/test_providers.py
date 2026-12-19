@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from matchlens import analysis as stats
-from matchlens import data, providers
+from matchlens import data, imports, providers
 from matchlens.imports import ImportError, load_upload
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -84,6 +84,29 @@ def test_native_json_matches_public_event_normalization(real_events):
     assert {"xg", "network", "shot_outcomes", "shot_assists"} <= providers.event_capabilities(actual)
 
 
+def test_native_json_retains_pass_metrics_with_explicit_unknown_outcomes(real_events):
+    imported = load_upload(json.dumps(real_events).encode(), "match.json")
+    assert stats.passes(imported.events)["pass_outcome"].eq("Unknown").any()
+    assert {"pass_outcomes", "progressive"} <= providers.event_capabilities(imported.events)
+
+
+def test_missing_shootout_outcome_hides_result(real_events):
+    attempts = [event for event in real_events if event["period"] == 5 and event["type"]["name"] == "Shot"]
+    incomplete = dict(attempts[0], shot={})
+    events = data.normalize_events([real_events[0], incomplete, *attempts[1:]])
+    assert events.attrs["shootout"] == {}
+
+
+def test_upload_rejects_conflicting_player_ids(real_events):
+    shots = [event for event in real_events if event["type"]["name"] == "Shot" and event["period"] < 5]
+    rows = [{
+        "team": event["team"]["name"], "period": event["period"], "type": "Shot",
+        "period_second": period_seconds(event), "player": event["player"]["name"], "player_id": 1,
+    } for event in shots]
+    with pytest.raises(ImportError, match="Player IDs"):
+        load_upload(json.dumps(rows).encode(), "shots.json")
+
+
 def test_csv_missing_coordinates_and_xg_do_not_unlock_advanced_charts(real_events):
     shots = [event for event in real_events if event["type"]["name"] == "Shot" and event["period"] < 5]
     file = io.StringIO()
@@ -133,4 +156,20 @@ def test_flat_pass_completion_requires_explicit_outcome(real_events):
 ])
 def test_invalid_uploads_return_actionable_messages(content, filename, message):
     with pytest.raises(ImportError, match=message):
+        load_upload(content, filename)
+
+
+@pytest.mark.parametrize(("filename", "content"), [
+    ("events.csv", b"team,type,period,period_second\nA,Carry,1,1\nB,Carry,1,2\n"),
+    (
+        "events.json",
+        (
+            b'[{"team":"A","type":"Carry","period":1,"period_second":1},'
+            b'{"team":"B","type":"Carry","period":1,"period_second":2}]'
+        ),
+    ),
+])
+def test_upload_rejects_too_many_events(monkeypatch, filename, content):
+    monkeypatch.setattr(imports, "MAX_EVENTS", 1)
+    with pytest.raises(ImportError, match="Upload up to"):
         load_upload(content, filename)

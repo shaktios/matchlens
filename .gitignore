@@ -6,5 +6,29 @@ dist/
 wheels/
 *.egg-info
 
-# Virtual environments
-.venv
+# Local environments and caches
+.venv/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+.idea/
+.vscode/
+.agents/
+.codex/
+
+# Secrets
+.env
+.env.*
+.aws/
+.ssh/
+.netrc
+secrets.toml
+.streamlit/credentials.toml
+*.pem
+*.key
+
+# Local and proprietary match data
+/data/
+/local/
+/uploads/
+*[Ww][Yy][Ss][Cc][Oo][Uu][Tt]*

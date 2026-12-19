@@ -22,18 +22,18 @@ def _request(fetch: Callable, **kwargs):
     try:
         return fetch(creds=PUBLIC, **kwargs)
     except Exception as exc:
-        raise DataUnavailable("Could not load data from StatsBomb Open Data.") from exc
+        raise DataUnavailable("Match data didn’t load.") from exc
 
 
 @st.cache_data(ttl=86400, max_entries=1, show_spinner=False)
 def competitions() -> pd.DataFrame:
     data = _request(sb.competitions)
     if not {"competition_id", "season_id", "competition_name", "season_name"} <= set(data.columns):
-        raise DataUnavailable("The StatsBomb competition catalog is unavailable.")
+        raise DataUnavailable("The list of competitions didn’t load.")
     return data
 
 
-@st.cache_data(ttl=86400, max_entries=64, show_spinner=False)
+@st.cache_data(ttl=86400, max_entries=16, show_spinner=False)
 def matches(competition_id: int, season_id: int) -> pd.DataFrame:
     data = _request(sb.matches, competition_id=competition_id, season_id=season_id)
     if not data.empty and {"match_id", "match_date", "home_team", "away_team"} <= set(data.columns):
@@ -41,18 +41,18 @@ def matches(competition_id: int, season_id: int) -> pd.DataFrame:
     return pd.DataFrame()
 
 
-@st.cache_data(ttl=86400, max_entries=32, show_spinner=False)
+@st.cache_data(ttl=86400, max_entries=8, show_spinner=False)
 def match_events(match_id: int) -> pd.DataFrame:
     raw = _request(sb.events, match_id=match_id, fmt="dict")
     if not raw:
-        raise DataUnavailable("StatsBomb has no event data for this match.")
+        raise DataUnavailable("No events found. Try another match.")
     result = normalize_events(raw.values())
     if result.empty:
-        raise DataUnavailable("StatsBomb has no usable playing-period events for this match.")
+        raise DataUnavailable("This match has no events from normal time or extra time.")
     return result
 
 
-@st.cache_data(ttl=86400, max_entries=32, show_spinner=False)
+@st.cache_data(ttl=86400, max_entries=8, show_spinner=False)
 def lineups(match_id: int) -> dict:
     return _request(sb.lineups, match_id=match_id, fmt="dict") or {}
 
@@ -68,13 +68,16 @@ def _point(location):
 def normalize_events(raw_events) -> pd.DataFrame:
     records = []
     shootout = {}
+    shootout_complete = True
     for event in raw_events:
         period = event.get("period")
         if period == 5 and (event.get("type") or {}).get("name") == "Shot":
             team = (event.get("team") or {}).get("name")
-            goal = ((event.get("shot") or {}).get("outcome") or {}).get("name") == "Goal"
-            if team:
-                shootout[team] = shootout.get(team, 0) + int(goal)
+            outcome = ((event.get("shot") or {}).get("outcome") or {}).get("name")
+            if not team or outcome in (None, "", "Unknown"):
+                shootout_complete = False
+            else:
+                shootout[team] = shootout.get(team, 0) + int(outcome == "Goal")
         if period not in PERIOD_MINUTES or event.get("index") is None:
             continue
         event_type = event.get("type", {}).get("name")
@@ -129,5 +132,5 @@ def normalize_events(raw_events) -> pd.DataFrame:
     nominal_starts = {period: sum(PERIOD_MINUTES[p] for p in range(1, period)) for period in PERIOD_MINUTES}
     fallback = (data["minute"].fillna(0) - data["period"].map(nominal_starts)) * 60 + data["second"].fillna(0)
     data["period_second"] = seconds.fillna(fallback).clip(lower=0)
-    data.attrs["shootout"] = shootout
+    data.attrs["shootout"] = shootout if shootout_complete else {}
     return data

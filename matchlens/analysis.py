@@ -185,15 +185,14 @@ def passing_network(events: pd.DataFrame, spells: list[LineupPeriod], player_id=
     # Use all eligible exchanges to position nodes, even when highlighting a single player's links.
     origins = usable[["player_id", "x", "y"]]
     destinations = usable[["recipient_id", "end_x", "end_y"]].set_axis(origins.columns, axis=1)
-    nodes = pd.concat([origins, destinations], ignore_index=True).groupby("player_id").agg(
-        x=("x", "mean"), y=("y", "mean"), involvement=("x", "size")
-    )
+    positions = pd.concat([origins, destinations], ignore_index=True)
+    nodes = positions.groupby("player_id")[["x", "y"]].mean()
     if player_id is not None:
         usable = usable.loc[usable["player_id"].eq(player_id) | usable["recipient_id"].eq(player_id)]
     # Sum both directions for a single line per connection.
     pair_ids = np.sort(usable[["player_id", "recipient_id"]].to_numpy(dtype=np.int64), axis=1)
     edges = pd.DataFrame(pair_ids, columns=["a", "b"]).value_counts().rename("passes").reset_index()
-    return nodes.loc[nodes.index.isin(pd.unique(edges[["a", "b"]].to_numpy().ravel()))], edges
+    return nodes.loc[nodes.index.isin(edges[["a", "b"]].to_numpy().ravel())], edges
 
 
 def shots(events: pd.DataFrame) -> pd.DataFrame:
@@ -219,19 +218,26 @@ def player_stats(events: pd.DataFrame, minutes: float) -> dict[str, float]:
 
 def per_90(stats: dict[str, float]) -> dict[str, float]:
     minutes = stats["Minutes"]
+    factor = 90 / minutes if minutes > 0 else np.nan
     return {
-        metric: (value * 90 / minutes if minutes > 0 else np.nan) if metric in RATE_METRICS else value
+        metric: value * factor if metric in RATE_METRICS else value
         for metric, value in stats.items()
     }
 
 
 def total_xg(shot_events: pd.DataFrame) -> float:
-    return float(shot_events["xg"].sum(min_count=1)) if len(shot_events) else 0.0
+    if shot_events["xg"].isna().any():
+        return np.nan
+    return float(shot_events["xg"].sum())
 
 
-def zones(events: pd.DataFrame, *, destination=False) -> pd.Series:
-    x, y = ("end_x", "end_y") if destination else ("x", "y")
-    final_third = events.loc[events[x].ge(80), y].dropna()
+def final_third_entries(pass_events: pd.DataFrame) -> pd.DataFrame:
+    enters = pass_events["x"].lt(80) & pass_events["end_x"].ge(80)
+    return pass_events.loc[completed(pass_events) & enters]
+
+
+def entry_zones(pass_events: pd.DataFrame) -> pd.Series:
+    final_third = final_third_entries(pass_events)["end_y"].dropna()
     wide_left = final_third.lt(80 / 3)
     wide_right = final_third.ge(160 / 3)
     return pd.Series({"Left": wide_left.sum(), "Centre": (~wide_left & ~wide_right).sum(), "Right": wide_right.sum()})
@@ -240,13 +246,12 @@ def zones(events: pd.DataFrame, *, destination=False) -> pd.Series:
 def team_stats(events: pd.DataFrame) -> dict[str, float]:
     metrics = player_stats(events, np.nan)
     pass_events = passes(events)
-    accurate = pass_events.loc[completed(pass_events)]
-    final_third_entries = accurate["x"].lt(80) & accurate["end_x"].ge(80)
+    shot_outcomes = shots(events)["shot_outcome"]
     return {
         **{key: value for key, value in metrics.items() if key != "Minutes"},
-        "Shot goals": int(shots(events)["shot_outcome"].eq("Goal").sum()),
-        "Shots on target": int(shots(events)["shot_outcome"].isin(["Goal", "Saved", "Saved To Post"]).sum()),
-        "Final-third pass entries": int(final_third_entries.sum()),
+        "Shot goals": int(shot_outcomes.eq("Goal").sum()),
+        "Shots on target": int(shot_outcomes.isin(["Goal", "Saved", "Saved To Post"]).sum()),
+        "Final-third pass entries": len(final_third_entries(pass_events)),
     }
 
 
@@ -261,7 +266,7 @@ def scoring_events(events: pd.DataFrame, teams: tuple[str, str]) -> pd.DataFrame
         candidates = own_for.loc[own_for["team"].ne(row.team) & own_for["period"].eq(row.period)]
         candidates = candidates.loc[~candidates.index.isin(used)]
         linked = candidates.loc[
-            candidates["id"].isin(row.related) | candidates["related"].map(lambda related: row.id in related)
+            candidates["id"].isin(row.related) | candidates["related"].map(lambda related, event_id=row.id: event_id in related)
         ]
         if linked.empty:
             linked = candidates.loc[candidates["period_second"].sub(row.period_second).abs().le(2)]
