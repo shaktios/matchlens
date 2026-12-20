@@ -27,13 +27,6 @@ uv run --locked streamlit run main.py
 
 Open [localhost:8501](http://localhost:8501).
 
-## Deploy on Render
-
-Connect the repo in **New → Blueprint** and select `main`. [render.yaml](render.yaml) sets up a free Python web service and the custom domain. [Render Blueprint guide](https://render.com/docs/infrastructure-as-code)
-
-In the DNS settings for `shaktios.no`, add a CNAME named `matchlens` pointing to the exact `onrender.com` hostname shown for your service. Then verify `matchlens.shaktios.no` in Render under **Settings → Custom Domains**. Render provisions HTTPS after verification. [Render custom domain guide](https://render.com/docs/custom-domains)
-
-The free service sleeps after 15 minutes of inactivity. The first visit after that can take about a minute. [Render free-instance limits](https://render.com/docs/free)
 
 ## Match data
 
